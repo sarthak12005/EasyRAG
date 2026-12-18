@@ -41,7 +41,7 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
         except ImportError as exc:
             raise ConfigurationError(
                 "Gemini embeddings require the 'google-genai' package. "
-                "Install it with: pip install 'easy-rag[gemini]'"
+                "Install it with: pip install 'easy-knowledge-rag[gemini]'"
             ) from exc
         self._client = genai.Client(api_key=self._api_key)
         return self._client

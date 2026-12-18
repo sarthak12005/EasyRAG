@@ -43,7 +43,7 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
         except ImportError as exc:
             raise ConfigurationError(
                 "OpenAI embeddings require the 'openai' package. "
-                "Install it with: pip install 'easy-rag[openai]'"
+                "Install it with: pip install 'easy-knowledge-rag[openai]'"
             ) from exc
         self._client = OpenAI(api_key=self._api_key)
         return self._client
@@ -56,7 +56,7 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
         except ImportError as exc:
             raise ConfigurationError(
                 "OpenAI embeddings require the 'openai' package. "
-                "Install it with: pip install 'easy-rag[openai]'"
+                "Install it with: pip install 'easy-knowledge-rag[openai]'"
             ) from exc
         self._async_client = AsyncOpenAI(api_key=self._api_key)
         return self._async_client

@@ -39,24 +39,24 @@ Building a production RAG pipeline usually requires wiring together file parsers
 
 ```bash
 # Core SDK (document loaders + local vector store)
-pip install easy-rag
+pip install easy-knowledge-rag
 
 # With local Sentence Transformers embeddings (recommended for local-first usage)
-pip install "easy-rag[local]"
+pip install "easy-knowledge-rag[local]"
 
 # Optional cloud & database extras
-pip install "easy-rag[openai]"
-pip install "easy-rag[gemini]"
-pip install "easy-rag[qdrant]"
-pip install "easy-rag[chroma]"
-pip install "easy-rag[pgvector]"
-pip install "easy-rag[pinecone]"
-pip install "easy-rag[weaviate]"
-pip install "easy-rag[milvus]"
-pip install "easy-rag[fastapi]"
+pip install "easy-knowledge-rag[openai]"
+pip install "easy-knowledge-rag[gemini]"
+pip install "easy-knowledge-rag[qdrant]"
+pip install "easy-knowledge-rag[chroma]"
+pip install "easy-knowledge-rag[pgvector]"
+pip install "easy-knowledge-rag[pinecone]"
+pip install "easy-knowledge-rag[weaviate]"
+pip install "easy-knowledge-rag[milvus]"
+pip install "easy-knowledge-rag[fastapi]"
 
 # Everything
-pip install "easy-rag[all]"
+pip install "easy-knowledge-rag[all]"
 ```
 
 ### Directly from GitHub
@@ -66,7 +66,7 @@ pip install "easy-rag[all]"
 pip install "git+https://github.com/sarthak12005/EasyRAG.git"
 
 # With local Sentence Transformers embeddings
-pip install "easy-rag[local] @ git+https://github.com/sarthak12005/EasyRAG.git"
+pip install "easy-knowledge-rag[local] @ git+https://github.com/sarthak12005/EasyRAG.git"
 ```
 
 > **Note on model downloads & APIs:** Local mode (`sentence-transformers`) downloads the `all-MiniLM-L6-v2` weights from Hugging Face Hub on first use and processes all documents locally. Cloud providers (`openai`, `gemini`) send chunk text to their respective APIs and require API credentials.
@@ -179,12 +179,12 @@ for db in KnowledgeBase.available_vector_stores():
 | Database (`RAG_VECTOR_DB`) | Mode | Install Extra | Score Semantics |
 |---|---|---|---|
 | `local` (default) | Local (NumPy + SQLite `.knowledge`) | Built-in | Cosine similarity `[-1.0, 1.0]` |
-| `qdrant` | Local disk, in-memory, or Qdrant Cloud | `easy-rag[qdrant]` | Cosine similarity `[-1.0, 1.0]` |
-| `chroma` | Local ephemeral or persistent directory | `easy-rag[chroma]` | `1.0 - cosine_distance` |
-| `pgvector` | PostgreSQL + `pgvector` | `easy-rag[pgvector]` | `1.0 - (embedding <=> query_vector)` |
-| `pinecone` | Pinecone managed index (uses `collection_name` as namespace) | `easy-rag[pinecone]` | Index metric score (higher is more similar) |
-| `weaviate` | Local Docker or Weaviate Cloud | `easy-rag[weaviate]` | `1.0 - distance` |
-| `milvus` | Milvus Lite local file, server, or Zilliz Cloud | `easy-rag[milvus]` | Cosine similarity |
+| `qdrant` | Local disk, in-memory, or Qdrant Cloud | `easy-knowledge-rag[qdrant]` | Cosine similarity `[-1.0, 1.0]` |
+| `chroma` | Local ephemeral or persistent directory | `easy-knowledge-rag[chroma]` | `1.0 - cosine_distance` |
+| `pgvector` | PostgreSQL + `pgvector` | `easy-knowledge-rag[pgvector]` | `1.0 - (embedding <=> query_vector)` |
+| `pinecone` | Pinecone managed index (uses `collection_name` as namespace) | `easy-knowledge-rag[pinecone]` | Index metric score (higher is more similar) |
+| `weaviate` | Local Docker or Weaviate Cloud | `easy-knowledge-rag[weaviate]` | `1.0 - distance` |
+| `milvus` | Milvus Lite local file, server, or Zilliz Cloud | `easy-knowledge-rag[milvus]` | Cosine similarity |
 
 Similarity scores are **not directly comparable across different vector databases**.
 

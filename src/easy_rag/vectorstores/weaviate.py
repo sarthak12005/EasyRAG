@@ -39,7 +39,7 @@ class WeaviateVectorStore(VectorStore):
         except ImportError as exc:
             raise ConfigurationError(
                 "Weaviate vector store requires 'weaviate-client'. "
-                "Install it with: pip install 'easy-rag[weaviate]'"
+                "Install it with: pip install 'easy-knowledge-rag[weaviate]'"
             ) from exc
 
         try:

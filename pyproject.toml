@@ -3,7 +3,7 @@ requires = ["hatchling>=1.21.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "easy-rag"
+name = "easy-knowledge-rag"
 version = "0.1.0"
 description = "Open-source, plug-and-play Python SDK for document ingestion, embedding, vector storage, and semantic retrieval."
 readme = "README.md"
@@ -84,7 +84,7 @@ dev = [
     "httpx>=0.27.0",
 ]
 all = [
-    "easy-rag[local,openai,gemini,qdrant,chroma,pgvector,pinecone,weaviate,milvus,fastapi]",
+    "easy-knowledge-rag[local,openai,gemini,qdrant,chroma,pgvector,pinecone,weaviate,milvus,fastapi]",
 ]
 
 [project.urls]

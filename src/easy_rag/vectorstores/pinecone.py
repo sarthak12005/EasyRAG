@@ -48,7 +48,7 @@ class PineconeVectorStore(VectorStore):
         except ImportError as exc:
             raise ConfigurationError(
                 "Pinecone vector store requires 'pinecone'. "
-                "Install it with: pip install 'easy-rag[pinecone]'"
+                "Install it with: pip install 'easy-knowledge-rag[pinecone]'"
             ) from exc
 
         try:

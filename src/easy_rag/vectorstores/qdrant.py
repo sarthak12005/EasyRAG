@@ -37,7 +37,7 @@ class QdrantVectorStore(VectorStore):
         except ImportError as exc:
             raise ConfigurationError(
                 "Qdrant vector store requires 'qdrant-client'. "
-                "Install it with: pip install 'easy-rag[qdrant]'"
+                "Install it with: pip install 'easy-knowledge-rag[qdrant]'"
             ) from exc
 
         try:

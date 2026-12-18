@@ -45,7 +45,7 @@ class ChromaVectorStore(VectorStore):
         except ImportError as exc:
             raise ConfigurationError(
                 "Chroma vector store requires 'chromadb'. "
-                "Install it with: pip install 'easy-rag[chroma]'"
+                "Install it with: pip install 'easy-knowledge-rag[chroma]'"
             ) from exc
 
         try:

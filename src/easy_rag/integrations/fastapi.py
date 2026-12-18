@@ -11,7 +11,7 @@ from easy_rag.knowledge_base import AsyncKnowledgeBase
 def create_rag_router(kb: AsyncKnowledgeBase, prefix: str = "/rag") -> Any:
     """Create a FastAPI APIRouter exposing search, stats, and delete endpoints.
 
-    Requires ``fastapi`` (install with ``pip install 'easy-rag[fastapi]'``).
+    Requires ``fastapi`` (install with ``pip install 'easy-knowledge-rag[fastapi]'``).
     """
     try:
         from fastapi import APIRouter, HTTPException
@@ -19,7 +19,7 @@ def create_rag_router(kb: AsyncKnowledgeBase, prefix: str = "/rag") -> Any:
     except ImportError as exc:
         raise ConfigurationError(
             "FastAPI integration requires 'fastapi'. "
-            "Install it with: pip install 'easy-rag[fastapi]'"
+            "Install it with: pip install 'easy-knowledge-rag[fastapi]'"
         ) from exc
 
     class SearchRequest(BaseModel):

@@ -41,7 +41,7 @@ class SentenceTransformersEmbeddingProvider(EmbeddingProvider):
         except ImportError as exc:
             raise ConfigurationError(
                 "Local embeddings require 'sentence-transformers'. "
-                "Install it with: pip install 'easy-rag[local]'"
+                "Install it with: pip install 'easy-knowledge-rag[local]'"
             ) from exc
 
         logger.info(

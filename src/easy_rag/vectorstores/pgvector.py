@@ -47,7 +47,7 @@ class PgVectorStore(VectorStore):
         except ImportError as exc:
             raise ConfigurationError(
                 "pgvector store requires 'psycopg[binary]' and 'pgvector'. "
-                "Install with: pip install 'easy-rag[pgvector]'"
+                "Install with: pip install 'easy-knowledge-rag[pgvector]'"
             ) from exc
 
         try:

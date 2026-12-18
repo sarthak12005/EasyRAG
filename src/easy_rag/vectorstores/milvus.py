@@ -36,7 +36,7 @@ class MilvusVectorStore(VectorStore):
         except ImportError as exc:
             raise ConfigurationError(
                 "Milvus vector store requires 'pymilvus'. "
-                "Install it with: pip install 'easy-rag[milvus]'"
+                "Install it with: pip install 'easy-knowledge-rag[milvus]'"
             ) from exc
 
         try:
