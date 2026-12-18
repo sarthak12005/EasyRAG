@@ -128,7 +128,7 @@ class _BaseKnowledgeBase:
         if identifier in self.manifest.documents:
             return identifier
 
-        matches = [
+        matches: list[str] = [
             doc_id
             for doc_id, entry in self.manifest.documents.items()
             if entry.filename == identifier or Path(entry.filename).stem == identifier
@@ -263,11 +263,13 @@ class KnowledgeBase(_BaseKnowledgeBase):
                 "save() is only supported for the 'local' vector store. "
                 "Remote vector databases persist data directly on their server."
             )
-        return LocalKnowledgeStorage.save(
-            path,
-            self.manifest,
-            self.vector_store.all_records(),
-            create_backup=create_backup,
+        return Path(
+            LocalKnowledgeStorage.save(
+                path,
+                self.manifest,
+                self.vector_store.all_records(),
+                create_backup=create_backup,
+            )
         )
 
     @classmethod
