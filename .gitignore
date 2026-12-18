@@ -25,11 +25,11 @@ htmlcov/
 .env
 .env.local
 
-# Local knowledge / storage artifacts
+# Local knowledge / storage artifacts (root-level only)
 *.knowledge
 *.knowledge.bak
-storage/
-data/
+/storage/
+/data/
 
 # Local docs (excluded per project configuration)
 docs/
