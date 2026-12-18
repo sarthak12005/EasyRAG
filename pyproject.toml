@@ -88,10 +88,10 @@ all = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/easy-rag/easy-rag"
-Documentation = "https://github.com/easy-rag/easy-rag/tree/main/docs"
-Repository = "https://github.com/easy-rag/easy-rag"
-Issues = "https://github.com/easy-rag/easy-rag/issues"
+Homepage = "https://github.com/sarthak12005/EasyRAG"
+Documentation = "https://github.com/sarthak12005/EasyRAG#readme"
+Repository = "https://github.com/sarthak12005/EasyRAG"
+Issues = "https://github.com/sarthak12005/EasyRAG/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/easy_rag"]

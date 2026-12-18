@@ -35,6 +35,8 @@ Building a production RAG pipeline usually requires wiring together file parsers
 
 ## Installation
 
+### From PyPI (once published)
+
 ```bash
 # Core SDK (document loaders + local vector store)
 pip install easy-rag
@@ -55,6 +57,16 @@ pip install "easy-rag[fastapi]"
 
 # Everything
 pip install "easy-rag[all]"
+```
+
+### Directly from GitHub
+
+```bash
+# Core SDK
+pip install "git+https://github.com/sarthak12005/EasyRAG.git"
+
+# With local Sentence Transformers embeddings
+pip install "easy-rag[local] @ git+https://github.com/sarthak12005/EasyRAG.git"
 ```
 
 > **Note on model downloads & APIs:** Local mode (`sentence-transformers`) downloads the `all-MiniLM-L6-v2` weights from Hugging Face Hub on first use and processes all documents locally. Cloud providers (`openai`, `gemini`) send chunk text to their respective APIs and require API credentials.
