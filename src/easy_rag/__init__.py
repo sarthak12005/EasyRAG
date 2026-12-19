@@ -23,7 +23,7 @@ from easy_rag.models import (
 )
 from easy_rag.vectorstores import VectorStoreInfo, list_vector_stores, register_vector_store
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "AsyncKnowledgeBase",
