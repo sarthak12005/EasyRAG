@@ -18,7 +18,7 @@ from easy_rag.core.ingestion import IngestionPipeline
 from easy_rag.core.retrieval import RetrievalEngine
 from easy_rag.core.synchronization import SynchronizationEngine
 from easy_rag.embeddings import EmbeddingProvider, create_embedding_provider
-from easy_rag.exceptions import ConfigurationError, StorageError
+from easy_rag.exceptions import ConfigurationError, StorageError, VectorStoreError
 from easy_rag.loaders import LoaderRegistry, create_default_registry
 from easy_rag.models.document import Document
 from easy_rag.models.ingestion_result import IngestionResult
@@ -28,6 +28,7 @@ from easy_rag.storage.manifest import KnowledgeManifest
 from easy_rag.utils.hashing import compute_text_checksum, stable_document_id
 from easy_rag.vectorstores import (
     CollectionConfig,
+    VectorRecord,
     VectorStore,
     VectorStoreInfo,
     create_vector_store,
@@ -147,6 +148,40 @@ class _BaseKnowledgeBase:
         """List all supported vector databases, their modes, and install status."""
         return list_vector_stores()
 
+    def health_check(self) -> dict[str, Any]:
+        """Check vector store connectivity and report safe diagnostic metadata."""
+        vector_ok = False
+        vector_error: str | None = None
+        try:
+            vector_ok = bool(self.vector_store.validate_connection())
+        except Exception as exc:
+            vector_error = type(exc).__name__
+
+        chunk_count: int | None = None
+        if vector_ok:
+            try:
+                chunk_count = self.vector_store.count()
+            except Exception:
+                chunk_count = None
+
+        status = "healthy" if vector_ok else "degraded"
+        return {
+            "status": status,
+            "vector_store": {
+                "type": self.config.vector_store,
+                "collection_name": self.manifest.collection_name,
+                "connected": vector_ok,
+                "chunk_count": chunk_count,
+                "error": vector_error,
+            },
+            "embedding": {
+                "provider": self.manifest.embedding_provider,
+                "model": self.manifest.embedding_model,
+                "dimension": self.embedder.dimension or self.manifest.embedding_dimension,
+            },
+            "document_count": len(self.manifest.documents),
+        }
+
     def stats(self) -> dict[str, Any]:
         """Return summary statistics about the knowledge base."""
         return {
@@ -255,6 +290,64 @@ class KnowledgeBase(_BaseKnowledgeBase):
         deleted = self.vector_store.delete_by_document_id(resolved_id)
         self.manifest.documents.pop(resolved_id, None)
         return deleted
+
+    def export_records(self) -> list[VectorRecord]:
+        """Export all stored vector records from a local vector store."""
+        if not isinstance(self.vector_store, LocalVectorStore):
+            raise VectorStoreError(
+                "export_records() is currently only supported for the 'local' vector store."
+            )
+        return self.vector_store.all_records()
+
+    def import_records(self, records: Sequence[VectorRecord], *, batch_size: int = 100) -> int:
+        """Import pre-embedded VectorRecord objects into the current vector store."""
+        if not records:
+            return 0
+        dim = len(records[0].vector)
+        if dim == 0:
+            raise VectorStoreError("Cannot import records with empty embedding vectors.")
+        self.vector_store.create_collection(
+            CollectionConfig(name=self.manifest.collection_name, dimension=dim)
+        )
+        self.manifest.embedding_dimension = dim
+        step = max(1, batch_size)
+        for start in range(0, len(records), step):
+            self.vector_store.upsert(list(records[start : start + step]))
+        return len(records)
+
+    def migrate_to(
+        self,
+        target_vector_store: VectorStore,
+        *,
+        collection_name: str | None = None,
+        reembed: bool = False,
+        batch_size: int = 100,
+    ) -> int:
+        """Migrate indexed records from this KnowledgeBase into a target VectorStore."""
+        records = self.export_records()
+        if not records:
+            return 0
+
+        if reembed:
+            vectors = self.embedder.embed_documents([r.text for r in records])
+            records = [
+                r.model_copy(update={"vector": vec})
+                for r, vec in zip(records, vectors, strict=True)
+            ]
+
+        dim = len(records[0].vector)
+        if any(len(r.vector) != dim for r in records):
+            raise VectorStoreError("Cannot migrate records with inconsistent vector dimensions.")
+
+        target_collection = collection_name or self.manifest.collection_name
+        target_vector_store.create_collection(
+            CollectionConfig(name=target_collection, dimension=dim)
+        )
+
+        step = max(1, batch_size)
+        for start in range(0, len(records), step):
+            target_vector_store.upsert(records[start : start + step])
+        return len(records)
 
     def save(self, path: str | Path, *, create_backup: bool = True) -> Path:
         """Save a local knowledge base to a portable ``.knowledge`` SQLite file."""

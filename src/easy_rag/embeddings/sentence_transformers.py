@@ -54,7 +54,11 @@ class SentenceTransformersEmbeddingProvider(EmbeddingProvider):
             if self.device:
                 kwargs["device"] = self.device
             self._model = SentenceTransformer(self.model_name, **kwargs)
-            dim = self._model.get_sentence_embedding_dimension()
+            dim = (
+                self._model.get_embedding_dimension()
+                if hasattr(self._model, "get_embedding_dimension")
+                else self._model.get_sentence_embedding_dimension()
+            )
             if isinstance(dim, int) and dim > 0:
                 self._dimension = dim
         except Exception as exc:

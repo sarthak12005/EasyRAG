@@ -125,6 +125,21 @@ class EmbeddingProvider(ABC):
     def _cache_key(self, text: str) -> str:
         return f"{self.model_name}:{compute_text_checksum(text)}"
 
+    def _extract_retry_after(self, exc: Exception) -> float | None:
+        """Extract a numeric Retry-After delay (in seconds) from an HTTP/SDK exception if present."""
+        response = getattr(exc, "response", None)
+        headers = getattr(response, "headers", None) if response is not None else None
+        if not headers:
+            return None
+        raw = headers.get("retry-after") or headers.get("Retry-After")
+        if raw is None:
+            return None
+        try:
+            delay = float(raw)
+        except (TypeError, ValueError):
+            return None
+        return delay if delay >= 0 else None
+
     def _embed_with_retry(self, batch: list[str]) -> list[list[float]]:
         last_exc: Exception | None = None
         for attempt in range(self.max_retries + 1):
@@ -136,7 +151,8 @@ class EmbeddingProvider(ABC):
                 last_exc = exc
                 if attempt >= self.max_retries:
                     break
-                delay = self.retry_base_delay * (2**attempt)
+                retry_after = self._extract_retry_after(exc)
+                delay = retry_after if retry_after is not None else self.retry_base_delay * (2**attempt)
                 logger.warning(
                     "Embedding batch failed (attempt %d/%d): %s. Retrying in %.1fs.",
                     attempt + 1,
@@ -147,5 +163,5 @@ class EmbeddingProvider(ABC):
                 time.sleep(delay)
         raise EmbeddingError(
             f"Embedding provider '{self.model_name}' failed after {self.max_retries + 1} attempts: "
-            f"{last_exc}"
+            f"{type(last_exc).__name__ if last_exc else 'UnknownError'}"
         ) from last_exc
