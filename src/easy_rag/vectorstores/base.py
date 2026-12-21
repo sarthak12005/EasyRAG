@@ -86,3 +86,9 @@ class VectorStore(ABC):
 
     async def adelete_by_document_id(self, document_id: str) -> int:
         return await asyncio.to_thread(self.delete_by_document_id, document_id)
+
+    async def acount(self) -> int:
+        return await asyncio.to_thread(self.count)
+
+    async def avalidate_connection(self) -> bool:
+        return await asyncio.to_thread(self.validate_connection)

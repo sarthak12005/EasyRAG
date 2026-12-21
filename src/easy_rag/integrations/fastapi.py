@@ -49,6 +49,6 @@ def create_rag_router(kb: AsyncKnowledgeBase, prefix: str = "/rag") -> Any:
 
     @router.get("/stats")
     async def stats_endpoint() -> dict[str, Any]:
-        return kb.stats()
+        return await kb.astats()
 
     return router

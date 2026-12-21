@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -76,7 +77,11 @@ class SynchronizationEngine:
             )
 
         resolved_dir = dir_path.resolve()
-        files, failures = self.ingestion.discover_files(resolved_dir, recursive=recursive)
+        files, failures = await asyncio.to_thread(
+            self.ingestion.discover_files,
+            resolved_dir,
+            recursive=recursive,
+        )
         result = await self.indexing.aindex_files(
             files,
             failures,

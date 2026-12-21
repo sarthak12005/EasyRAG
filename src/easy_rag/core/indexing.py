@@ -37,6 +37,12 @@ class IndexingEngine:
         self.vector_store = vector_store
         self.manifest = manifest
         self._collection_initialized = False
+        self._collection_lock: asyncio.Lock | None = None
+
+    def _get_collection_lock(self) -> asyncio.Lock:
+        if self._collection_lock is None:
+            self._collection_lock = asyncio.Lock()
+        return self._collection_lock
 
     def index_files(
         self,
@@ -243,7 +249,7 @@ class IndexingEngine:
         all_chunks = []
         next_idx = 0
         for doc in docs:
-            chunks = self.chunker.chunk(doc, start_index=next_idx)
+            chunks = await asyncio.to_thread(self.chunker.chunk, doc, start_index=next_idx)
             all_chunks.extend(chunks)
             next_idx += len(chunks)
 
@@ -282,6 +288,71 @@ class IndexingEngine:
             indexed_at=datetime.now(timezone.utc),
         )
 
+    async def aindex_documents(
+        self,
+        documents: list[Document],
+    ) -> IngestionResult:
+        """Asynchronously index pre-constructed Document objects without blocking."""
+        result = IngestionResult()
+        if not documents:
+            return result
+
+        grouped: dict[str, list[Document]] = {}
+        for doc in documents:
+            grouped.setdefault(doc.id, []).append(doc)
+
+        for doc_id, docs in grouped.items():
+            checksum = docs[0].checksum or ""
+            existing = self.manifest.documents.get(doc_id)
+            if existing and checksum and existing.checksum == checksum:
+                result.documents_skipped += 1
+                continue
+
+            all_chunks = []
+            next_idx = 0
+            for doc in docs:
+                chunks = await asyncio.to_thread(self.chunker.chunk, doc, start_index=next_idx)
+                all_chunks.extend(chunks)
+                next_idx += len(chunks)
+
+            if not all_chunks:
+                continue
+
+            vectors = await self.embedder.aembed_documents([c.text for c in all_chunks])
+            await self._aensure_collection(len(vectors[0]))
+
+            if existing:
+                await self.vector_store.adelete_by_document_id(doc_id)
+                result.documents_updated += 1
+            else:
+                result.documents_added += 1
+
+            records = [
+                VectorRecord(
+                    id=chunk.id,
+                    document_id=chunk.document_id,
+                    text=chunk.text,
+                    vector=vec,
+                    metadata=chunk.metadata,
+                )
+                for chunk, vec in zip(all_chunks, vectors, strict=True)
+            ]
+            await self.vector_store.aupsert(records)
+            result.chunks_created += len(records)
+
+            first_meta = docs[0].metadata
+            self.manifest.documents[doc_id] = DocumentManifestEntry(
+                document_id=doc_id,
+                source_path=str(first_meta.get("source_path", doc_id)),
+                filename=str(first_meta.get("filename", doc_id)),
+                checksum=checksum,
+                chunk_ids=[c.id for c in all_chunks],
+                metadata={k: v for k, v in first_meta.items() if k != "page"},
+                indexed_at=datetime.now(timezone.utc),
+            )
+
+        return result
+
     def _ensure_collection(self, dimension: int) -> None:
         if not self._collection_initialized or self.manifest.embedding_dimension is None:
             self.vector_store.create_collection(
@@ -294,12 +365,13 @@ class IndexingEngine:
             self._collection_initialized = True
 
     async def _aensure_collection(self, dimension: int) -> None:
-        if not self._collection_initialized or self.manifest.embedding_dimension is None:
-            await self.vector_store.acreate_collection(
-                CollectionConfig(
-                    name=self.manifest.collection_name,
-                    dimension=dimension,
+        async with self._get_collection_lock():
+            if not self._collection_initialized or self.manifest.embedding_dimension is None:
+                await self.vector_store.acreate_collection(
+                    CollectionConfig(
+                        name=self.manifest.collection_name,
+                        dimension=dimension,
+                    )
                 )
-            )
-            self.manifest.embedding_dimension = dimension
-            self._collection_initialized = True
+                self.manifest.embedding_dimension = dimension
+                self._collection_initialized = True

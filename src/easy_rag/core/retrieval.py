@@ -52,7 +52,7 @@ class RetrievalEngine:
             raise RetrievalError("Search query cannot be empty.")
         if top_k <= 0:
             raise RetrievalError(f"top_k must be positive, got {top_k}.")
-        if self.vector_store.count() == 0:
+        if await self.vector_store.acount() == 0:
             return []
 
         query_vector = await self.embedder.aembed_query(query)

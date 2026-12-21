@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -436,14 +437,49 @@ class AsyncKnowledgeBase(_BaseKnowledgeBase):
         recursive: bool = True,
         max_concurrency: int = 4,
     ) -> IngestionResult:
-        """Asynchronously ingest one or more files or directories."""
-        files, failures = self._ingestion.discover_files(sources, recursive=recursive)
+        """Asynchronously ingest one or more files or directories without blocking."""
+        files, failures = await asyncio.to_thread(
+            self._ingestion.discover_files,
+            sources,
+            recursive=recursive,
+        )
         return await self._indexing.aindex_files(
             files,
             failures,
             metadata=metadata,
             max_concurrency=max_concurrency,
         )
+
+    async def add_texts(
+        self,
+        texts: Sequence[str],
+        *,
+        metadatas: Sequence[dict[str, Any]] | None = None,
+        document_ids: Sequence[str] | None = None,
+    ) -> IngestionResult:
+        """Asynchronously ingest raw text strings directly without files."""
+        if metadatas is not None and len(metadatas) != len(texts):
+            raise ConfigurationError("Length of 'metadatas' must match 'texts'.")
+        if document_ids is not None and len(document_ids) != len(texts):
+            raise ConfigurationError("Length of 'document_ids' must match 'texts'.")
+
+        docs: list[Document] = []
+        for idx, text in enumerate(texts):
+            if not text or not text.strip():
+                continue
+            checksum = compute_text_checksum(text)
+            doc_id = (
+                document_ids[idx]
+                if document_ids is not None
+                else stable_document_id(f"inline:{checksum}")
+            )
+            meta = dict(metadatas[idx]) if metadatas is not None else {}
+            meta.setdefault("document_id", doc_id)
+            meta.setdefault("source_path", f"inline:{doc_id}")
+            meta.setdefault("filename", f"{doc_id}.txt")
+            docs.append(Document(id=doc_id, text=text, metadata=meta, checksum=checksum))
+
+        return await self._indexing.aindex_documents(docs)
 
     async def sync(
         self,
@@ -486,3 +522,178 @@ class AsyncKnowledgeBase(_BaseKnowledgeBase):
         deleted = await self.vector_store.adelete_by_document_id(resolved_id)
         self.manifest.documents.pop(resolved_id, None)
         return deleted
+
+    async def astats(self) -> dict[str, Any]:
+        """Asynchronously return summary statistics about the knowledge base."""
+        chunk_count = await self.vector_store.acount()
+        return {
+            "collection_name": self.manifest.collection_name,
+            "embedding_provider": self.manifest.embedding_provider,
+            "embedding_model": self.manifest.embedding_model,
+            "embedding_dimension": self.manifest.embedding_dimension,
+            "vector_store": self.config.vector_store,
+            "document_count": len(self.manifest.documents),
+            "chunk_count": chunk_count,
+        }
+
+    async def ahealth_check(self) -> dict[str, Any]:
+        """Asynchronously check vector store connectivity and safe diagnostic metadata."""
+        vector_ok = False
+        vector_error: str | None = None
+        try:
+            vector_ok = bool(await self.vector_store.avalidate_connection())
+        except Exception as exc:
+            vector_error = type(exc).__name__
+
+        chunk_count: int | None = None
+        if vector_ok:
+            try:
+                chunk_count = await self.vector_store.acount()
+            except Exception:
+                chunk_count = None
+
+        status = "healthy" if vector_ok else "degraded"
+        return {
+            "status": status,
+            "vector_store": {
+                "type": self.config.vector_store,
+                "collection_name": self.manifest.collection_name,
+                "connected": vector_ok,
+                "chunk_count": chunk_count,
+                "error": vector_error,
+            },
+            "embedding": {
+                "provider": self.manifest.embedding_provider,
+                "model": self.manifest.embedding_model,
+                "dimension": self.embedder.dimension or self.manifest.embedding_dimension,
+            },
+            "document_count": len(self.manifest.documents),
+        }
+
+    async def export_records(self) -> list[VectorRecord]:
+        """Asynchronously export all stored vector records from a local vector store."""
+        if not isinstance(self.vector_store, LocalVectorStore):
+            raise VectorStoreError(
+                "export_records() is currently only supported for the 'local' vector store."
+            )
+        return await asyncio.to_thread(self.vector_store.all_records)
+
+    async def import_records(
+        self,
+        records: Sequence[VectorRecord],
+        *,
+        batch_size: int = 100,
+    ) -> int:
+        """Asynchronously import pre-embedded VectorRecord objects."""
+        if not records:
+            return 0
+        dim = len(records[0].vector)
+        if dim == 0:
+            raise VectorStoreError("Cannot import records with empty embedding vectors.")
+        await self.vector_store.acreate_collection(
+            CollectionConfig(name=self.manifest.collection_name, dimension=dim)
+        )
+        self.manifest.embedding_dimension = dim
+        step = max(1, batch_size)
+        for start in range(0, len(records), step):
+            await self.vector_store.aupsert(list(records[start : start + step]))
+        return len(records)
+
+    async def migrate_to(
+        self,
+        target_vector_store: VectorStore,
+        *,
+        collection_name: str | None = None,
+        reembed: bool = False,
+        batch_size: int = 100,
+    ) -> int:
+        """Asynchronously migrate indexed records into a target VectorStore."""
+        records = await self.export_records()
+        if not records:
+            return 0
+
+        if reembed:
+            vectors = await self.embedder.aembed_documents([r.text for r in records])
+            records = [
+                r.model_copy(update={"vector": vec})
+                for r, vec in zip(records, vectors, strict=True)
+            ]
+
+        dim = len(records[0].vector)
+        if any(len(r.vector) != dim for r in records):
+            raise VectorStoreError("Cannot migrate records with inconsistent vector dimensions.")
+
+        target_collection = collection_name or self.manifest.collection_name
+        await target_vector_store.acreate_collection(
+            CollectionConfig(name=target_collection, dimension=dim)
+        )
+
+        step = max(1, batch_size)
+        for start in range(0, len(records), step):
+            await target_vector_store.aupsert(records[start : start + step])
+        return len(records)
+
+    async def save(self, path: str | Path, *, create_backup: bool = True) -> Path:
+        """Asynchronously save a local knowledge base to a portable ``.knowledge`` file."""
+        if not isinstance(self.vector_store, LocalVectorStore):
+            raise StorageError(
+                "save() is only supported for the 'local' vector store. "
+                "Remote vector databases persist data directly on their server."
+            )
+        return Path(
+            await asyncio.to_thread(
+                LocalKnowledgeStorage.save,
+                path,
+                self.manifest,
+                self.vector_store.all_records(),
+                create_backup=create_backup,
+            )
+        )
+
+    @classmethod
+    async def load(
+        cls,
+        path: str | Path,
+        *,
+        embedder: EmbeddingProvider | None = None,
+    ) -> AsyncKnowledgeBase:
+        """Asynchronously load a portable ``.knowledge`` file into an AsyncKnowledgeBase."""
+        manifest, records = await asyncio.to_thread(LocalKnowledgeStorage.load, path)
+        config = EasyRAGConfig.model_validate(
+            {
+                "embedding_provider": manifest.embedding_provider,
+                "embedding_model": manifest.embedding_model,
+                "vector_store": "local",
+                "collection_name": manifest.collection_name,
+                "chunk_size": manifest.chunk_size,
+                "chunk_overlap": manifest.chunk_overlap,
+                "chunking_strategy": manifest.chunking_strategy,
+            }
+        )
+        store = LocalVectorStore(collection_name=manifest.collection_name)
+        if manifest.embedding_dimension is not None:
+            await store.acreate_collection(
+                CollectionConfig(
+                    name=manifest.collection_name,
+                    dimension=manifest.embedding_dimension,
+                )
+            )
+        if records:
+            await store.aupsert(records)
+
+        kb = cls(
+            config=config,
+            embedder=embedder,
+            vector_store_instance=store,
+            manifest=manifest,
+        )
+        if (
+            kb.embedder.dimension is not None
+            and manifest.embedding_dimension is not None
+            and kb.embedder.dimension != manifest.embedding_dimension
+        ):
+            raise StorageError(
+                f"Incompatible embedding dimension: saved={manifest.embedding_dimension}, "
+                f"current={kb.embedder.dimension}."
+            )
+        return kb
