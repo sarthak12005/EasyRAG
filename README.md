@@ -162,6 +162,10 @@ results = await kb.search("What is the company policy?", top_k=5)
 | HTML | `.html`, `.htm` | Extracted via BeautifulSoup; strips `<script>` and `<style>`, preserves `<title>` |
 | CSV | `.csv` | Row-formatted text extraction |
 | JSON | `.json` | Flattened key-path representation |
+| Excel | `.xlsx`, `.xlsm` | Optional (`easy-knowledge-rag[office]`); read-only streaming preserving sheet names |
+| PowerPoint | `.pptx` | Optional (`easy-knowledge-rag[office]`); preserves slide numbers, tables, and speaker notes |
+| Images (OCR) | `.png`, `.jpg`, `.jpeg`, `.tiff` | Optional (`easy-knowledge-rag[ocr]`); enabled with `ocr_enabled=True` (also enables scanned PDF fallback) |
+| Docling | `.pdf`, `.docx`, `.pptx`, `.html` | Optional `DoclingLoader` (`easy-knowledge-rag[docling]`) for Markdown table & layout extraction |
 
 ---
 
@@ -207,12 +211,45 @@ Batch `kb.add()` reports per-file failures in `result.failed_files` without abor
 
 ---
 
+## Hybrid Search, Evaluation, Monitoring & REST API Server
+
+```python
+from easy_rag import KnowledgeBase, RAGEvaluator
+
+kb = KnowledgeBase(monitoring=True, duplicate_policy="skip", ocr_enabled=False)
+kb.add("./documents/")
+
+# Hybrid BM25 + dense search (Reciprocal Rank Fusion)
+hits = kb.search("ERR-4092 webhook signature", top_k=5, mode="hybrid")
+
+# Offline retrieval evaluation
+evaluator = RAGEvaluator(kb)
+report = evaluator.evaluate("./evaluation_dataset.json", k_values=(1, 3, 5), mode="hybrid")
+print(report.summary())
+
+# Operational telemetry (never logs document contents or API keys)
+print(kb.monitor.summary())
+```
+
+Run the standalone REST API server + built-in Playground UI:
+
+```bash
+pip install "easy-knowledge-rag[fastapi]"
+easy-rag serve --host 127.0.0.1 --port 8000
+# Open http://127.0.0.1:8000/playground
+```
+
+---
+
 ## Roadmap
 
-- Hybrid BM25 + dense vector retrieval with Reciprocal Rank Fusion
-- Optional cross-encoder reranking
-- Additional loaders (XLSX, PPTX, EPUB, OCR)
-- Optional LLM question-answering extension (`kb.ask(...)`)
+- Managed cloud sync connectors (S3, Google Drive, Notion, GitHub)
+- Hosted workspaces, billing, and historical evaluation dashboards
+- Enterprise multi-tenancy, RBAC, SSO, and audit logs
+
+## Commercial & Custom RAG Services
+
+Need help deploying EasyRAG in production, building custom document/OCR pipelines, or migrating large PDF collections? Open an issue or reach out via GitHub: https://github.com/sarthak12005/EasyRAG
 
 ## Contributing & License
 

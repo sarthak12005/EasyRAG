@@ -59,7 +59,7 @@ def create_app(
         filters: dict[str, Any] | None = None
         score_threshold: float | None = None
 
-    app = FastAPI(title="EasyRAG API Server", version="0.2.0")
+    app = FastAPI(title="EasyRAG API Server", version="0.3.0")
 
     @app.get("/v1/health")
     async def health() -> dict[str, Any]:

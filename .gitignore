@@ -34,6 +34,9 @@ htmlcov/
 # Local docs (excluded per project configuration)
 docs/
 
+# Private proprietary Cloud / SaaS code (never commit to public MIT repo)
+/cloud/
+
 # IDE
 .vscode/
 .idea/
