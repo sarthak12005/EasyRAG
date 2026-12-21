@@ -75,6 +75,9 @@ fastapi = [
     "fastapi>=0.109.0",
     "uvicorn>=0.27.0",
 ]
+flask = [
+    "flask>=3.0.0",
+]
 office = [
     "openpyxl>=3.1.0",
     "python-pptx>=0.6.23",
@@ -97,6 +100,9 @@ dev = [
 all = [
     "easy-knowledge-rag[local,openai,gemini,qdrant,chroma,pgvector,pinecone,weaviate,milvus,fastapi,office]",
 ]
+
+[project.scripts]
+easy-rag = "easy_rag.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/sarthak12005/EasyRAG"

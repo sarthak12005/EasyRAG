@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from easy_rag.exceptions import ConfigurationError
 from easy_rag.knowledge_base import AsyncKnowledgeBase
@@ -25,6 +25,8 @@ def create_rag_router(kb: AsyncKnowledgeBase, prefix: str = "/rag") -> Any:
     class SearchRequest(BaseModel):
         query: str = Field(..., min_length=1)
         top_k: int = Field(default=5, ge=1, le=100)
+        mode: Literal["dense", "keyword", "hybrid"] = "dense"
+        rerank: bool = False
         filters: dict[str, Any] | None = None
         score_threshold: float | None = None
 
@@ -37,6 +39,8 @@ def create_rag_router(kb: AsyncKnowledgeBase, prefix: str = "/rag") -> Any:
             top_k=payload.top_k,
             filters=payload.filters,
             score_threshold=payload.score_threshold,
+            mode=payload.mode,
+            rerank=payload.rerank,
         )
         return {"results": [r.model_dump() for r in results]}
 
