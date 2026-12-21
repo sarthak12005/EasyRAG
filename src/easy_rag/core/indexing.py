@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from easy_rag.chunking.base import BaseChunker
+from easy_rag.core.bm25 import BM25Index
 from easy_rag.core.ingestion import IngestionPipeline
+from easy_rag.core.monitoring import RAGMonitor, TelemetryEvent
 from easy_rag.embeddings.base import EmbeddingProvider
 from easy_rag.models.document import Document
 from easy_rag.models.ingestion_result import FileIngestionFailure, IngestionResult
@@ -30,14 +33,88 @@ class IndexingEngine:
         embedder: EmbeddingProvider,
         vector_store: VectorStore,
         manifest: KnowledgeManifest,
+        *,
+        duplicate_policy: str = "skip",
+        bm25_index: BM25Index | None = None,
+        monitor: RAGMonitor | None = None,
     ) -> None:
         self.ingestion = ingestion
         self.chunker = chunker
         self.embedder = embedder
         self.vector_store = vector_store
         self.manifest = manifest
+        self.duplicate_policy = duplicate_policy
+        self.bm25_index = bm25_index
+        self.monitor = monitor
         self._collection_initialized = False
         self._collection_lock: asyncio.Lock | None = None
+
+    def _sync_bm25_upsert(self, doc_id: str, records: list[VectorRecord], *, replace: bool) -> None:
+        if self.bm25_index is None:
+            return
+        if replace:
+            self.bm25_index.remove_by_document_id(doc_id)
+        for rec in records:
+            self.bm25_index.add(rec.id, rec.document_id, rec.text, rec.metadata)
+
+    def _record_ingest(self, count: int, duration_ms: float | None = None, *, error: Exception | None = None) -> None:
+        if self.monitor is None:
+            return
+        self.monitor.record(
+            TelemetryEvent(
+                event_type="ingest",
+                duration_ms=round(duration_ms, 3) if duration_ms is not None else None,
+                count=count,
+                status="error" if error is not None else "ok",
+                error_type=type(error).__name__ if error is not None else None,
+            )
+        )
+
+    def _has_duplicate_checksum(self, checksum: str, exclude_doc_id: str) -> bool:
+        if self.duplicate_policy != "skip" or not checksum:
+            return False
+        return any(
+            doc_id != exclude_doc_id and entry.checksum == checksum
+            for doc_id, entry in self.manifest.documents.items()
+        )
+
+    def _build_manifest_entry(
+        self,
+        *,
+        doc_id: str,
+        source_path: str,
+        filename: str,
+        checksum: str,
+        chunk_ids: list[str],
+        metadata: dict[str, Any],
+        existing: DocumentManifestEntry | None,
+    ) -> DocumentManifestEntry:
+        now = datetime.now(timezone.utc)
+        if existing is not None:
+            return DocumentManifestEntry(
+                document_id=doc_id,
+                source_path=source_path,
+                filename=filename,
+                checksum=checksum,
+                chunk_ids=chunk_ids,
+                metadata=metadata,
+                indexed_at=existing.indexed_at,
+                version=existing.version + 1,
+                previous_checksum=existing.checksum,
+                updated_at=now,
+            )
+        return DocumentManifestEntry(
+            document_id=doc_id,
+            source_path=source_path,
+            filename=filename,
+            checksum=checksum,
+            chunk_ids=chunk_ids,
+            metadata=metadata,
+            indexed_at=now,
+            version=1,
+            previous_checksum=None,
+            updated_at=None,
+        )
 
     def _get_collection_lock(self) -> asyncio.Lock:
         if self._collection_lock is None:
@@ -149,6 +226,8 @@ class IndexingEngine:
                 for chunk, vec in zip(all_chunks, vectors, strict=True)
             ]
             self.vector_store.upsert(records)
+            self._sync_bm25_upsert(doc_id, records, replace=existing is not None)
+            self._record_ingest(1)
             result.chunks_created += len(records)
 
             first_meta = docs[0].metadata
@@ -179,6 +258,9 @@ class IndexingEngine:
         if existing is not None and existing.checksum == checksum:
             result.documents_skipped += 1
             return
+        if existing is None and self._has_duplicate_checksum(checksum, doc_id):
+            result.documents_skipped += 1
+            return
 
         docs = self.ingestion.load_file(resolved, metadata=metadata)
         if not docs:
@@ -194,7 +276,17 @@ class IndexingEngine:
         if not all_chunks:
             return
 
+        t_embed = time.perf_counter()
         vectors = self.embedder.embed_documents([c.text for c in all_chunks])
+        embed_ms = (time.perf_counter() - t_embed) * 1000.0
+        if self.monitor is not None:
+            self.monitor.record(
+                TelemetryEvent(
+                    event_type="embed",
+                    duration_ms=round(embed_ms, 3),
+                    count=len(all_chunks),
+                )
+            )
         self._ensure_collection(len(vectors[0]))
 
         if existing is not None:
@@ -214,16 +306,18 @@ class IndexingEngine:
             for chunk, vec in zip(all_chunks, vectors, strict=True)
         ]
         self.vector_store.upsert(records)
+        self._sync_bm25_upsert(doc_id, records, replace=existing is not None)
+        self._record_ingest(1, duration_ms=embed_ms)
         result.chunks_created += len(records)
 
-        self.manifest.documents[doc_id] = DocumentManifestEntry(
-            document_id=doc_id,
+        self.manifest.documents[doc_id] = self._build_manifest_entry(
+            doc_id=doc_id,
             source_path=str(resolved),
             filename=resolved.name,
             checksum=checksum,
             chunk_ids=[c.id for c in all_chunks],
             metadata=dict(metadata or {}),
-            indexed_at=datetime.now(timezone.utc),
+            existing=existing,
         )
 
     async def _aindex_single_file(
@@ -241,6 +335,9 @@ class IndexingEngine:
         if existing is not None and existing.checksum == checksum:
             result.documents_skipped += 1
             return
+        if existing is None and self._has_duplicate_checksum(checksum, doc_id):
+            result.documents_skipped += 1
+            return
 
         docs = await asyncio.to_thread(self.ingestion.load_file, resolved, metadata=metadata)
         if not docs:
@@ -256,7 +353,17 @@ class IndexingEngine:
         if not all_chunks:
             return
 
+        t_embed = time.perf_counter()
         vectors = await self.embedder.aembed_documents([c.text for c in all_chunks])
+        embed_ms = (time.perf_counter() - t_embed) * 1000.0
+        if self.monitor is not None:
+            self.monitor.record(
+                TelemetryEvent(
+                    event_type="embed",
+                    duration_ms=round(embed_ms, 3),
+                    count=len(all_chunks),
+                )
+            )
         await self._aensure_collection(len(vectors[0]))
 
         if existing is not None:
@@ -276,16 +383,18 @@ class IndexingEngine:
             for chunk, vec in zip(all_chunks, vectors, strict=True)
         ]
         await self.vector_store.aupsert(records)
+        self._sync_bm25_upsert(doc_id, records, replace=existing is not None)
+        self._record_ingest(1, duration_ms=embed_ms)
         result.chunks_created += len(records)
 
-        self.manifest.documents[doc_id] = DocumentManifestEntry(
-            document_id=doc_id,
+        self.manifest.documents[doc_id] = self._build_manifest_entry(
+            doc_id=doc_id,
             source_path=str(resolved),
             filename=resolved.name,
             checksum=checksum,
             chunk_ids=[c.id for c in all_chunks],
             metadata=dict(metadata or {}),
-            indexed_at=datetime.now(timezone.utc),
+            existing=existing,
         )
 
     async def aindex_documents(
@@ -338,6 +447,8 @@ class IndexingEngine:
                 for chunk, vec in zip(all_chunks, vectors, strict=True)
             ]
             await self.vector_store.aupsert(records)
+            self._sync_bm25_upsert(doc_id, records, replace=existing is not None)
+            self._record_ingest(1)
             result.chunks_created += len(records)
 
             first_meta = docs[0].metadata

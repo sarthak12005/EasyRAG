@@ -75,6 +75,17 @@ fastapi = [
     "fastapi>=0.109.0",
     "uvicorn>=0.27.0",
 ]
+office = [
+    "openpyxl>=3.1.0",
+    "python-pptx>=0.6.23",
+]
+ocr = [
+    "pillow>=10.0.0",
+    "pytesseract>=0.3.10",
+]
+docling = [
+    "docling>=2.0.0",
+]
 dev = [
     "pytest>=8.0.0",
     "pytest-asyncio>=0.23.0",
@@ -84,7 +95,7 @@ dev = [
     "httpx>=0.27.0",
 ]
 all = [
-    "easy-knowledge-rag[local,openai,gemini,qdrant,chroma,pgvector,pinecone,weaviate,milvus,fastapi]",
+    "easy-knowledge-rag[local,openai,gemini,qdrant,chroma,pgvector,pinecone,weaviate,milvus,fastapi,office]",
 ]
 
 [project.urls]

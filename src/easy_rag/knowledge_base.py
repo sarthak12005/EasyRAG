@@ -10,13 +10,17 @@ from typing import Any
 from easy_rag.chunking import BaseChunker, create_chunker
 from easy_rag.config import (
     ChunkingStrategyType,
+    DuplicatePolicyType,
     EasyRAGConfig,
     EmbeddingProviderType,
     VectorStoreType,
 )
+from easy_rag.core.bm25 import BM25Index
 from easy_rag.core.indexing import IndexingEngine
 from easy_rag.core.ingestion import IngestionPipeline
-from easy_rag.core.retrieval import RetrievalEngine
+from easy_rag.core.monitoring import BaseTelemetrySink, RAGMonitor
+from easy_rag.core.reranking import BaseReranker
+from easy_rag.core.retrieval import RetrievalEngine, SearchMode
 from easy_rag.core.synchronization import SynchronizationEngine
 from easy_rag.embeddings import EmbeddingProvider, create_embedding_provider
 from easy_rag.exceptions import ConfigurationError, StorageError, VectorStoreError
@@ -52,6 +56,11 @@ class _BaseKnowledgeBase:
         chunk_overlap: int = 150,
         chunking_strategy: ChunkingStrategyType = "recursive",
         persist_directory: str | None = None,
+        ocr_enabled: bool = False,
+        duplicate_policy: DuplicatePolicyType = "skip",
+        monitoring: bool = False,
+        telemetry_sink: BaseTelemetrySink | None = None,
+        reranker: BaseReranker | None = None,
         config: EasyRAGConfig | None = None,
         embedder: EmbeddingProvider | None = None,
         vector_store_instance: VectorStore | None = None,
@@ -70,10 +79,12 @@ class _BaseKnowledgeBase:
                     "chunk_overlap": chunk_overlap,
                     "chunking_strategy": chunking_strategy,
                     "persist_directory": persist_directory,
+                    "ocr_enabled": ocr_enabled,
+                    "duplicate_policy": duplicate_policy,
                 }
             )
         self.config = config
-        self.registry = loader_registry or create_default_registry()
+        self.registry = loader_registry or create_default_registry(ocr_enabled=config.ocr_enabled)
         self.embedder = embedder or create_embedding_provider(config)
         self.vector_store = vector_store_instance or create_vector_store(config)
 
@@ -103,6 +114,15 @@ class _BaseKnowledgeBase:
             collection_name=config.collection_name,
         )
 
+        self.bm25_index = BM25Index()
+        self.reranker = reranker
+        self.monitor: RAGMonitor | None = (
+            RAGMonitor(sink=telemetry_sink) if (monitoring or telemetry_sink is not None) else None
+        )
+        if isinstance(self.vector_store, LocalVectorStore):
+            for rec in self.vector_store.all_records():
+                self.bm25_index.add(rec.id, rec.document_id, rec.text, rec.metadata)
+
         self._ingestion = IngestionPipeline(
             registry=self.registry,
             max_file_size_bytes=config.max_file_size_bytes,
@@ -113,10 +133,16 @@ class _BaseKnowledgeBase:
             embedder=self.embedder,
             vector_store=self.vector_store,
             manifest=self.manifest,
+            duplicate_policy=config.duplicate_policy,
+            bm25_index=self.bm25_index,
+            monitor=self.monitor,
         )
         self._retrieval = RetrievalEngine(
             embedder=self.embedder,
             vector_store=self.vector_store,
+            bm25_index=self.bm25_index,
+            reranker=self.reranker,
+            monitor=self.monitor,
         )
         self._sync = SynchronizationEngine(
             ingestion=self._ingestion,
@@ -274,13 +300,18 @@ class KnowledgeBase(_BaseKnowledgeBase):
         top_k: int = 5,
         filters: dict[str, Any] | None = None,
         score_threshold: float | None = None,
+        *,
+        mode: SearchMode = "dense",
+        rerank: bool = False,
     ) -> list[SearchResult]:
-        """Search the knowledge base semantically."""
+        """Search the knowledge base using dense, BM25 keyword, or hybrid RRF retrieval."""
         return self._retrieval.search(
             query=query,
             top_k=top_k,
             filters=filters,
             score_threshold=score_threshold,
+            mode=mode,
+            rerank=rerank,
         )
 
     def delete(self, document_id: str) -> int:
@@ -289,6 +320,7 @@ class KnowledgeBase(_BaseKnowledgeBase):
         if resolved_id is None:
             return 0
         deleted = self.vector_store.delete_by_document_id(resolved_id)
+        self.bm25_index.remove_by_document_id(resolved_id)
         self.manifest.documents.pop(resolved_id, None)
         return deleted
 
@@ -505,13 +537,18 @@ class AsyncKnowledgeBase(_BaseKnowledgeBase):
         top_k: int = 5,
         filters: dict[str, Any] | None = None,
         score_threshold: float | None = None,
+        *,
+        mode: SearchMode = "dense",
+        rerank: bool = False,
     ) -> list[SearchResult]:
-        """Asynchronously search the knowledge base semantically."""
+        """Asynchronously search using dense, BM25 keyword, or hybrid RRF retrieval."""
         return await self._retrieval.asearch(
             query=query,
             top_k=top_k,
             filters=filters,
             score_threshold=score_threshold,
+            mode=mode,
+            rerank=rerank,
         )
 
     async def delete(self, document_id: str) -> int:
@@ -520,6 +557,7 @@ class AsyncKnowledgeBase(_BaseKnowledgeBase):
         if resolved_id is None:
             return 0
         deleted = await self.vector_store.adelete_by_document_id(resolved_id)
+        self.bm25_index.remove_by_document_id(resolved_id)
         self.manifest.documents.pop(resolved_id, None)
         return deleted
 

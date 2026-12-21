@@ -86,7 +86,10 @@ class LocalKnowledgeStorage:
                         checksum TEXT NOT NULL,
                         chunk_ids TEXT NOT NULL,
                         metadata TEXT NOT NULL,
-                        indexed_at TEXT NOT NULL
+                        indexed_at TEXT NOT NULL,
+                        version INTEGER NOT NULL DEFAULT 1,
+                        previous_checksum TEXT,
+                        updated_at TEXT
                     )
                     """
                 )
@@ -133,14 +136,18 @@ class LocalKnowledgeStorage:
                         json.dumps(entry.chunk_ids),
                         json.dumps(entry.metadata),
                         entry.indexed_at.isoformat(),
+                        entry.version,
+                        entry.previous_checksum,
+                        entry.updated_at.isoformat() if entry.updated_at else None,
                     )
                     for entry in manifest.documents.values()
                 ]
                 cur.executemany(
                     """
                     INSERT INTO documents
-                    (document_id, source_path, filename, checksum, chunk_ids, metadata, indexed_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    (document_id, source_path, filename, checksum, chunk_ids, metadata, indexed_at,
+                     version, previous_checksum, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     doc_rows,
                 )
@@ -212,11 +219,46 @@ class LocalKnowledgeStorage:
             dim_raw = meta.get("embedding_dimension", "")
             dim = int(dim_raw) if dim_raw else None
 
+            doc_columns = {
+                row[1] for row in cur.execute("PRAGMA table_info(documents)").fetchall()
+            }
+            has_version_cols = {"version", "previous_checksum", "updated_at"}.issubset(doc_columns)
             docs: dict[str, DocumentManifestEntry] = {}
-            for row in cur.execute(
-                "SELECT document_id, source_path, filename, checksum, chunk_ids, metadata, indexed_at FROM documents"
-            ).fetchall():
-                doc_id, source_path, filename, checksum, chunk_ids_json, meta_json, indexed_at = row
+            if has_version_cols:
+                query = (
+                    "SELECT document_id, source_path, filename, checksum, chunk_ids, "
+                    "metadata, indexed_at, version, previous_checksum, updated_at FROM documents"
+                )
+            else:
+                query = (
+                    "SELECT document_id, source_path, filename, checksum, chunk_ids, "
+                    "metadata, indexed_at FROM documents"
+                )
+            for row in cur.execute(query).fetchall():
+                if has_version_cols:
+                    (
+                        doc_id,
+                        source_path,
+                        filename,
+                        checksum,
+                        chunk_ids_json,
+                        meta_json,
+                        indexed_at,
+                        doc_version,
+                        prev_checksum,
+                        updated_at_raw,
+                    ) = row
+                else:
+                    (
+                        doc_id,
+                        source_path,
+                        filename,
+                        checksum,
+                        chunk_ids_json,
+                        meta_json,
+                        indexed_at,
+                    ) = row
+                    doc_version, prev_checksum, updated_at_raw = 1, None, None
                 docs[doc_id] = DocumentManifestEntry(
                     document_id=doc_id,
                     source_path=source_path,
@@ -225,6 +267,9 @@ class LocalKnowledgeStorage:
                     chunk_ids=json.loads(chunk_ids_json),
                     metadata=json.loads(meta_json),
                     indexed_at=datetime.fromisoformat(indexed_at),
+                    version=int(doc_version or 1),
+                    previous_checksum=prev_checksum,
+                    updated_at=datetime.fromisoformat(updated_at_raw) if updated_at_raw else None,
                 )
 
             manifest = KnowledgeManifest(

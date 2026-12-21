@@ -18,6 +18,9 @@ class DocumentManifestEntry(BaseModel):
     chunk_ids: list[str] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
     indexed_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    version: int = 1
+    previous_checksum: str | None = None
+    updated_at: datetime | None = None
 
 
 class KnowledgeManifest(BaseModel):

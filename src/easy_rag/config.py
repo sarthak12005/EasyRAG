@@ -23,6 +23,7 @@ VectorStoreType = Literal[
     "milvus",
 ]
 ChunkingStrategyType = Literal["recursive", "fixed", "paragraph", "sentence", "semantic"]
+DuplicatePolicyType = Literal["skip", "allow"]
 
 
 class EasyRAGConfig(BaseSettings):
@@ -100,6 +101,16 @@ class EasyRAGConfig(BaseSettings):
         alias="RAG_MAX_FILE_SIZE_BYTES",
     )
 
+    # Document Processing (Phase 3)
+    ocr_enabled: bool = Field(
+        default=False,
+        alias="RAG_OCR_ENABLED",
+    )
+    duplicate_policy: DuplicatePolicyType = Field(
+        default="skip",
+        alias="RAG_DUPLICATE_POLICY",
+    )
+
     # Provider credentials & endpoints (SecretStr prevents accidental logging)
     openai_api_key: SecretStr | None = Field(default=None, alias="OPENAI_API_KEY")
     gemini_api_key: SecretStr | None = Field(default=None, alias="GEMINI_API_KEY")
@@ -145,6 +156,8 @@ class EasyRAGConfig(BaseSettings):
             "chunk_size": self.chunk_size,
             "chunk_overlap": self.chunk_overlap,
             "chunking_strategy": self.chunking_strategy,
+            "ocr_enabled": self.ocr_enabled,
+            "duplicate_policy": self.duplicate_policy,
         }
 
     @classmethod
